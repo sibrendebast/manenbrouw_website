@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAdminStore } from "@/store/adminStore";
-import { Package, Beer, LogOut, Mail, Calendar, Users, Bell, BellOff, FlaskConical, Wine } from "lucide-react";
+import { Package, Beer, LogOut, Mail, Calendar, Users, Bell, BellOff, FlaskConical, Wine, Briefcase } from "lucide-react";
 import Link from "next/link";
 import { subscribeUser } from "@/app/actions/notificationActions";
 import { getTastingStats } from "@/app/actions/tastingActions";
+import { getB2BOrderStats } from "@/app/actions/b2bOrderActions";
 
 function urlBase64ToUint8Array(base64String: string) {
     const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -30,6 +31,7 @@ export default function AdminDashboard() {
     const [isSubscribed, setIsSubscribed] = useState(false);
     const [loading, setLoading] = useState(false);
     const [pendingTastings, setPendingTastings] = useState(0);
+    const [openB2BOrders, setOpenB2BOrders] = useState(0);
 
     useEffect(() => {
         setMounted(true);
@@ -37,6 +39,7 @@ export default function AdminDashboard() {
             router.push("/admin/login");
         } else {
             getTastingStats().then((s) => setPendingTastings(s.pendingCount)).catch(() => {});
+            getB2BOrderStats().then((s) => setOpenB2BOrders(s.openOrdersCount)).catch(() => {});
             if ("serviceWorker" in navigator) {
                 // Check if already subscribed
                 navigator.serviceWorker.ready.then(async (registration) => {
@@ -155,6 +158,29 @@ export default function AdminDashboard() {
                             </h2>
                             <p className="text-gray-600">
                                 View and manage customer orders
+                            </p>
+                        </div>
+                    </Link>
+
+                    {/* B2B Orders Card */}
+                    <Link
+                        href="/admin/b2b-orders"
+                        className="bg-white p-8 border-2 border-black hover:border-brewery-green transition-all group relative overflow-hidden"
+                    >
+                        {openB2BOrders > 0 && (
+                            <div className="absolute top-3 right-3 bg-emerald-600 text-white font-black text-xs px-2.5 py-1 rounded-full shadow-md">
+                                {openB2BOrders} open {openB2BOrders === 1 ? "order" : "orders"}
+                            </div>
+                        )}
+                        <div className="flex flex-col items-center text-center">
+                            <div className="bg-brewery-dark p-6 mb-6 group-hover:bg-brewery-green transition-colors">
+                                <Briefcase className="h-16 w-16 text-white" />
+                            </div>
+                            <h2 className="text-2xl font-bold text-brewery-dark mb-3">
+                                B2B Orders
+                            </h2>
+                            <p className="text-gray-600">
+                                Record and track wholesale &amp; horeca orders (crates, bottles &amp; kegs)
                             </p>
                         </div>
                     </Link>

@@ -29,6 +29,7 @@ model Product {
   isHidden      Boolean     @default(false)
   category      ProductType @default(BEER)
   OrderItem     OrderItem[]
+  b2bOrderItems B2BOrderItem[]
 }
 
 model Order {
@@ -565,5 +566,72 @@ model TastingBooking {
   status          TastingStatus        @default(PENDING)
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
+}
+
+// ─── B2B Orders ──────────────────────────────────────────────────────────────
+
+enum B2BOrderStatus {
+  PENDING
+  CONFIRMED
+  DELIVERED
+  CANCELLED
+}
+
+enum B2BPaymentStatus {
+  UNPAID
+  INVOICED
+  PARTIALLY_PAID
+  PAID
+}
+
+enum B2BUnitType {
+  BOTTLE
+  CRATE
+  KEG
+  UNIT
+}
+
+model B2BOrder {
+  id              String           @id @default(uuid())
+  orderNumber     String?          @unique
+  companyName     String
+  contactName     String?
+  email           String?
+  phone           String?
+  vatNumber       String?
+  deliveryAddress String?
+  deliveryMethod  String           @default("DELIVERY")
+  orderDate       DateTime         @default(now())
+  deliveryDate    DateTime?
+  status          B2BOrderStatus   @default(PENDING)
+  paymentStatus   B2BPaymentStatus @default(UNPAID)
+  paymentMethod   String?
+  invoiceNumber   String?
+  totalAmount     Float            @default(0.0)
+  amountPaid      Float            @default(0.0)
+  stockDeducted   Boolean          @default(false)
+  notes           String?
+  items           B2BOrderItem[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([status])
+  @@index([orderDate])
+}
+
+model B2BOrderItem {
+  id             String      @id @default(uuid())
+  orderId        String
+  productId      String
+  unitType       B2BUnitType @default(BOTTLE)
+  quantity       Int
+  bottlesPerUnit Int         @default(1)
+  unitPrice      Float
+  btwCategory    Int         @default(21)
+  order          B2BOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product        Product     @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
 }
 

@@ -5,7 +5,7 @@ import Stripe from "stripe";
 const stripeKey = process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder';
 
 export const stripe = new Stripe(stripeKey, {
-    apiVersion: "2026-02-25.clover",
+    apiVersion: "2026-08-26.dahlia",
     typescript: true,
 });
 

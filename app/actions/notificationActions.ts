@@ -1,6 +1,6 @@
 "use server";
 
-import webPush from "web-push";
+import * as webPush from "web-push";
 import { prisma } from "@/lib/prisma";
 import { requireAdminSession } from "@/lib/session";
 

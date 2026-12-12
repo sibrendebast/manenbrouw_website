@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { requireAdminSession } from "@/lib/session";
+import { printOrderPickLabel } from "@/lib/labelPrinter";
 
 export async function getOrders() {
     await requireAdminSession();
@@ -74,5 +75,36 @@ export async function deleteOrder(orderId: string) {
     } catch (error) {
         console.error("Failed to delete order:", error);
         return { success: false, error: "Failed to delete order" };
+    }
+}
+
+export async function printOrderPickLabelAction(orderId: string) {
+    await requireAdminSession();
+
+    try {
+        const order = await prisma.order.findUnique({
+            where: { id: orderId },
+            include: {
+                items: {
+                    include: {
+                        product: true,
+                    },
+                },
+                tickets: {
+                    include: {
+                        event: true,
+                    },
+                },
+            },
+        });
+
+        if (!order) {
+            return { success: false, error: "Order not found" };
+        }
+
+        return await printOrderPickLabel(order);
+    } catch (error) {
+        console.error("Failed to print pick label:", error);
+        return { success: false, error: "Failed to print pick label" };
     }
 }

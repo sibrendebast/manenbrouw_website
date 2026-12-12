@@ -6,6 +6,7 @@ import { sendOrderConfirmationEmail, sendAdminOrderNotification } from "@/lib/em
 import { generateInvoice } from "@/lib/invoice";
 import { uploadToCloudinary } from "@/lib/cloudinary";
 import { sendTelegramOrderNotification } from "@/lib/telegram";
+import { printOrderPickLabel } from "@/lib/labelPrinter";
 
 export async function POST(req: NextRequest) {
     const body = await req.text();
@@ -167,6 +168,23 @@ export async function POST(req: NextRequest) {
                         }
                     } catch (telegramError) {
                         console.error("Telegram notification error:", telegramError);
+                    }
+
+                    // Automatically print pick label for orders containing physical products
+                    if (updatedOrder.items.length > 0) {
+                        try {
+                            const printResult = await printOrderPickLabel(updatedOrder);
+                            if (printResult.success) {
+                                console.log(
+                                    `Pick label printed for order ${updatedOrder.orderNumber || orderId} ` +
+                                    `via ${printResult.transport} (${printResult.bytes} bytes)`
+                                );
+                            } else {
+                                console.error("Failed to print pick label:", printResult.error);
+                            }
+                        } catch (printError) {
+                            console.error("Pick label print error:", printError);
+                        }
                     }
                 } catch (error) {
                     console.error(`Failed to update order ${orderId}:`, error);

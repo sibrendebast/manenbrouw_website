@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAdminStore } from "@/store/adminStore";
-import { getOrders, updateOrderStatus, deleteOrder } from "@/app/actions/orderActions";
+import { getOrders, updateOrderStatus, deleteOrder, printOrderPickLabelAction } from "@/app/actions/orderActions";
 import { Package, ArrowLeft, BarChart2, List } from "lucide-react";
 import Link from "next/link";
 import OrderCard from "./OrderRow";
@@ -66,6 +66,10 @@ export default function AdminOrdersPage() {
     const handleDeleteOrder = async (orderId: string) => {
         await deleteOrder(orderId);
         await loadOrders();
+    };
+
+    const handlePrintPickLabel = async (orderId: string) => {
+        return await printOrderPickLabelAction(orderId);
     };
 
     if (!mounted || !isAuthenticated) return null;
@@ -173,6 +177,7 @@ export default function AdminOrdersPage() {
                                     order={order}
                                     onUpdateStatus={handleUpdateStatus}
                                     onDelete={handleDeleteOrder}
+                                    onPrintPickLabel={handlePrintPickLabel}
                                 />
                             ))}
                         </div>

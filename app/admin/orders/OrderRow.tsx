@@ -11,6 +11,7 @@ import {
     Store,
     MessageSquare,
     Package,
+    Printer,
     Ticket,
 } from "lucide-react";
 
@@ -18,6 +19,7 @@ interface OrderCardProps {
     order: any;
     onUpdateStatus: (orderId: string, status: string) => Promise<void>;
     onDelete: (orderId: string) => Promise<void>;
+    onPrintPickLabel: (orderId: string) => Promise<{ success: boolean; error?: string }>;
 }
 
 const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
@@ -28,9 +30,11 @@ const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }>
     cancelled:       { bg: "bg-red-100",    text: "text-red-800",    label: "Cancelled" },
 };
 
-export default function OrderCard({ order, onUpdateStatus, onDelete }: OrderCardProps) {
+export default function OrderCard({ order, onUpdateStatus, onDelete, onPrintPickLabel }: OrderCardProps) {
     const [isExpanded, setIsExpanded] = useState(false);
     const [isUpdating, setIsUpdating] = useState(false);
+    const [isPrinting, setIsPrinting] = useState(false);
+    const [printFeedback, setPrintFeedback] = useState<{ ok: boolean; message: string } | null>(null);
     const [checkedItems, setCheckedItems] = useState<Set<string>>(new Set());
 
     // Build a flat list of all pickable line items with a stable unique key
@@ -75,6 +79,24 @@ export default function OrderCard({ order, onUpdateStatus, onDelete }: OrderCard
         e.stopPropagation();
         if (confirm("Are you sure you want to delete this order? This action cannot be undone.")) {
             await onDelete(order.id);
+        }
+    };
+
+    const handlePrintPickLabel = async (e: React.MouseEvent) => {
+        e.stopPropagation();
+        setIsPrinting(true);
+        setPrintFeedback(null);
+        try {
+            const res = await onPrintPickLabel(order.id);
+            if (res.success) {
+                setPrintFeedback({ ok: true, message: "Pick label sent to printer!" });
+            } else {
+                setPrintFeedback({ ok: false, message: res.error || "Failed to print pick label" });
+            }
+        } catch {
+            setPrintFeedback({ ok: false, message: "Failed to print pick label" });
+        } finally {
+            setIsPrinting(false);
         }
     };
 
@@ -322,6 +344,27 @@ export default function OrderCard({ order, onUpdateStatus, onDelete }: OrderCard
                                 <option value="completed">✔️ Completed</option>
                                 <option value="cancelled">❌ Cancelled</option>
                             </select>
+
+                            <button
+                                onClick={handlePrintPickLabel}
+                                disabled={isPrinting}
+                                className="w-full flex items-center justify-center gap-2 py-2.5 border-2 border-black text-sm font-bold bg-white hover:bg-gray-50 transition-colors disabled:opacity-50"
+                            >
+                                <Printer className="h-4 w-4" />
+                                {isPrinting ? "Printing Pick Label..." : "Print Pick Label"}
+                            </button>
+
+                            {printFeedback && (
+                                <p
+                                    className={`text-xs font-semibold px-2.5 py-1.5 border ${
+                                        printFeedback.ok
+                                            ? "bg-green-50 text-green-800 border-green-300"
+                                            : "bg-red-50 text-red-700 border-red-300"
+                                    }`}
+                                >
+                                    {printFeedback.message}
+                                </p>
+                            )}
 
                             <div className="flex gap-2">
                                 {order.invoiceUrl && (

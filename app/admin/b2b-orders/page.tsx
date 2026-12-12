@@ -3,18 +3,41 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Briefcase, Plus, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, Briefcase, Plus, Search } from "lucide-react";
 import { useAdminStore } from "@/store/adminStore";
 import { getB2BOrders, getB2BOrderStats } from "@/app/actions/b2bOrderActions";
 import { getProducts } from "@/app/actions/productActions";
 import { B2BOrderRecord, B2BOrderStatsSummary, B2BProductSummary } from "@/lib/b2bOrderUtils";
-import B2BOrderStats from "./B2BOrderStats";
 import B2BOrderCard from "./B2BOrderCard";
 import B2BOrderModal from "./B2BOrderModal";
 
 const emptySubscribe = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
+
+const STATUS_FILTERS = [
+    { value: "ALL", label: "All" },
+    { value: "PENDING", label: "Pending" },
+    { value: "CONFIRMED", label: "Confirmed" },
+    { value: "DELIVERED", label: "Delivered" },
+    { value: "CANCELLED", label: "Cancelled" },
+];
+
+const STATUS_COLORS_ACTIVE: Record<string, string> = {
+    ALL: "bg-black text-white border-black",
+    PENDING: "bg-yellow-500 text-white border-yellow-500",
+    CONFIRMED: "bg-green-600 text-white border-green-600",
+    DELIVERED: "bg-blue-600 text-white border-blue-600",
+    CANCELLED: "bg-red-600 text-white border-red-600",
+};
+
+const STATUS_COLORS_INACTIVE: Record<string, string> = {
+    ALL: "bg-white text-gray-700 border-gray-300",
+    PENDING: "bg-yellow-50 text-yellow-800 border-yellow-300",
+    CONFIRMED: "bg-green-50 text-green-800 border-green-300",
+    DELIVERED: "bg-blue-50 text-blue-800 border-blue-300",
+    CANCELLED: "bg-red-50 text-red-700 border-red-300",
+};
 
 export default function AdminB2BOrdersPage() {
     const { isAuthenticated } = useAdminStore();
@@ -31,16 +54,12 @@ export default function AdminB2BOrdersPage() {
         deliveredCount: 0,
         cancelledCount: 0,
         openOrdersCount: 0,
-        totalRevenue: 0,
-        paidRevenue: 0,
-        openBalance: 0,
         totalCrates: 0,
         totalBottles: 0,
         totalKegs: 0,
     });
 
     const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
-    const [selectedPaymentStatus, setSelectedPaymentStatus] = useState<string>("ALL");
     const [searchQuery, setSearchQuery] = useState<string>("");
     const [submittedSearch, setSubmittedSearch] = useState<string>("");
 
@@ -52,7 +71,6 @@ export default function AdminB2BOrdersPage() {
             const [ordersData, statsData, productsData] = await Promise.all([
                 getB2BOrders({
                     status: selectedStatus,
-                    paymentStatus: selectedPaymentStatus,
                     search,
                 }),
                 getB2BOrderStats(),
@@ -69,7 +87,7 @@ export default function AdminB2BOrdersPage() {
 
             return { ordersData, statsData, sortedProducts };
         },
-        [selectedStatus, selectedPaymentStatus]
+        [selectedStatus]
     );
 
     const loadData = useCallback(
@@ -113,163 +131,154 @@ export default function AdminB2BOrdersPage() {
 
     if (!mounted || !isAuthenticated) return null;
 
+    const statusCountMap: Record<string, number> = {
+        ALL: stats.totalOrders,
+        PENDING: stats.pendingCount,
+        CONFIRMED: stats.confirmedCount,
+        DELIVERED: stats.deliveredCount,
+        CANCELLED: stats.cancelledCount,
+    };
+
     return (
-        <div className="min-h-screen bg-gray-50 py-10 text-black">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                {/* Back to Dashboard */}
-                <Link
-                    href="/admin/dashboard"
-                    className="inline-flex items-center text-brewery-dark hover:text-brewery-green font-bold mb-6 transition-colors"
-                >
-                    <ArrowLeft className="h-5 w-5 mr-2" /> Back to Dashboard
-                </Link>
-
-                {/* Page Header */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-                    <div>
-                        <div className="flex items-center gap-3">
-                            <div className="bg-brewery-dark p-2 text-white">
-                                <Briefcase className="h-7 w-7 text-brewery-green" />
-                            </div>
-                            <h1 className="text-3xl md:text-4xl font-black text-brewery-dark">
-                                B2B Orders
-                            </h1>
-                        </div>
-                        <p className="text-gray-600 text-sm mt-1">
-                            Record and track wholesale &amp; horeca orders by crate (24 bottles),
-                            bottle, or keg.
-                        </p>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                        <button
-                            type="button"
-                            onClick={() => loadData()}
-                            disabled={loading}
-                            aria-label="Refresh B2B orders"
-                            title="Refresh"
-                            className="p-3 border-2 border-black bg-white hover:bg-gray-100 transition-colors"
-                        >
-                            <RefreshCw className={`w-5 h-5 ${loading ? "animate-spin" : ""}`} />
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => setIsCreateOpen(true)}
-                            className="flex items-center gap-2 px-6 py-3 bg-brewery-dark text-white font-black border-2 border-black hover:bg-brewery-green transition-colors"
-                        >
-                            <Plus className="w-5 h-5" /> New B2B Order
-                        </button>
-                    </div>
+        <div className="min-h-screen bg-gray-100 text-black">
+            {/* Sticky Mobile-First Top Bar */}
+            <div className="sticky top-0 z-10 bg-white border-b-2 border-black shadow-sm">
+                <div className="flex items-center gap-3 px-4 py-3 max-w-2xl mx-auto">
+                    <Link
+                        href="/admin/dashboard"
+                        aria-label="Back to admin dashboard"
+                        className="text-brewery-dark hover:text-brewery-green transition-colors p-1 -ml-1"
+                    >
+                        <ArrowLeft className="h-6 w-6" />
+                    </Link>
+                    <h1 className="text-xl font-black text-brewery-dark flex-1">B2B Orders</h1>
+                    <button
+                        type="button"
+                        onClick={() => setIsCreateOpen(true)}
+                        className="flex items-center gap-1.5 bg-brewery-dark text-white px-4 py-2 font-black text-sm border-2 border-black hover:bg-brewery-green transition-colors"
+                    >
+                        <Plus className="h-4 w-4" />
+                        Add
+                    </button>
                 </div>
 
-                {/* KPI Statistics */}
-                <B2BOrderStats stats={stats} />
+                {/* Compact Search Bar */}
+                <div className="px-4 pb-2.5 max-w-2xl mx-auto">
+                    <search>
+                        <form onSubmit={handleSearch} className="flex gap-2">
+                            <div className="relative flex-1">
+                                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                    type="search"
+                                    name="q"
+                                    aria-label="Search B2B orders"
+                                    placeholder="Search company or order #..."
+                                    value={searchQuery}
+                                    onChange={(e) => {
+                                        setSearchQuery(e.target.value);
+                                        if (e.target.value === "") setSubmittedSearch("");
+                                    }}
+                                    className="w-full pl-9 pr-3 py-2 border-2 border-black text-base sm:text-sm font-semibold focus:outline-none focus:border-brewery-green"
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                className="px-4 py-2 bg-black text-white font-bold text-xs uppercase hover:bg-brewery-green transition-colors"
+                            >
+                                Go
+                            </button>
+                        </form>
+                    </search>
+                </div>
 
-                {/* Filters & Search */}
-                <div className="bg-white border-2 border-black p-4 mb-8 space-y-4">
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                        {/* Order Status Tabs */}
-                        <div className="flex flex-wrap gap-2">
-                            {[
-                                { key: "ALL", label: "All", count: stats.totalOrders },
-                                { key: "PENDING", label: "Pending", count: stats.pendingCount },
-                                { key: "CONFIRMED", label: "Confirmed", count: stats.confirmedCount },
-                                { key: "DELIVERED", label: "Delivered", count: stats.deliveredCount },
-                                { key: "CANCELLED", label: "Cancelled", count: stats.cancelledCount },
-                            ].map((tab) => (
-                                <button
-                                    key={tab.key}
-                                    type="button"
-                                    onClick={() => setSelectedStatus(tab.key)}
-                                    className={`px-4 py-2 font-black text-xs uppercase tracking-wider border-2 transition-all flex items-center gap-2 ${
-                                        selectedStatus === tab.key
-                                            ? "bg-black text-white border-black"
-                                            : "bg-white text-gray-700 border-gray-300 hover:border-black"
-                                    }`}
-                                >
-                                    <span>{tab.label}</span>
+                {/* Horizontally Scrollable Status Filter Pills */}
+                <div className="flex gap-2 overflow-x-auto px-4 pb-3 scrollbar-hide snap-x max-w-2xl mx-auto">
+                    {STATUS_FILTERS.map((f) => {
+                        const isActive = selectedStatus === f.value;
+                        const count = statusCountMap[f.value] || 0;
+                        return (
+                            <button
+                                key={f.value}
+                                type="button"
+                                onClick={() => setSelectedStatus(f.value)}
+                                className={`snap-start shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border-2 text-xs font-bold transition-all ${
+                                    isActive
+                                        ? STATUS_COLORS_ACTIVE[f.value]
+                                        : STATUS_COLORS_INACTIVE[f.value]
+                                }`}
+                            >
+                                {f.label}
+                                {count > 0 && (
                                     <span
-                                        className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                                            selectedStatus === tab.key
-                                                ? "bg-brewery-green text-white"
-                                                : "bg-gray-200 text-gray-700"
+                                        className={`text-[11px] rounded-full px-1.5 py-0.2 font-black ${
+                                            isActive ? "bg-white/25" : "bg-black/10"
                                         }`}
                                     >
-                                        {tab.count}
+                                        {count}
                                     </span>
-                                </button>
-                            ))}
-                        </div>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
 
-                        {/* Payment filter + Search */}
-                        <div className="flex flex-col sm:flex-row gap-2 w-full lg:w-auto">
-                            <select
-                                aria-label="Filter by payment status"
-                                value={selectedPaymentStatus}
-                                onChange={(e) => setSelectedPaymentStatus(e.target.value)}
-                                className="border-2 border-black px-3 py-2 text-xs font-black uppercase bg-white focus:outline-none focus:border-brewery-green"
-                            >
-                                <option value="ALL">All Payments</option>
-                                <option value="UNPAID">Unpaid</option>
-                                <option value="INVOICED">Invoiced</option>
-                                <option value="PARTIALLY_PAID">Partially Paid</option>
-                                <option value="PAID">Paid</option>
-                            </select>
-
-                            <search className="flex-1 lg:w-72">
-                                <form onSubmit={handleSearch} className="flex gap-2">
-                                    <div className="relative flex-1">
-                                        <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                        <input
-                                            type="search"
-                                            name="q"
-                                            aria-label="Search B2B orders"
-                                            placeholder="Company, order #, invoice..."
-                                            value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
-                                            className="w-full pl-9 pr-3 py-2 border-2 border-black text-sm font-semibold focus:outline-none focus:border-brewery-green"
-                                        />
-                                    </div>
-                                    <button
-                                        type="submit"
-                                        className="px-4 py-2 bg-black text-white font-bold text-xs uppercase hover:bg-brewery-green transition-colors"
-                                    >
-                                        Search
-                                    </button>
-                                </form>
-                            </search>
-                        </div>
+            {/* Content Column */}
+            <div className="px-3 pt-3 pb-24 max-w-2xl mx-auto space-y-3">
+                {/* Compact Mobile Summary Strip */}
+                <div className="grid grid-cols-3 gap-2">
+                    <div className="bg-white border-2 border-black px-3 py-2 text-center">
+                        <span className="block text-[10px] font-black uppercase text-gray-500">
+                            Open
+                        </span>
+                        <span className="text-lg font-black text-brewery-dark">
+                            {stats.openOrdersCount}
+                        </span>
+                    </div>
+                    <div className="bg-white border-2 border-black px-3 py-2 text-center">
+                        <span className="block text-[10px] font-black uppercase text-gray-500">
+                            Delivered
+                        </span>
+                        <span className="text-lg font-black text-blue-700">
+                            {stats.deliveredCount}
+                        </span>
+                    </div>
+                    <div className="bg-white border-2 border-black px-3 py-2 text-center">
+                        <span className="block text-[10px] font-black uppercase text-gray-500">
+                            Volume
+                        </span>
+                        <span className="text-sm font-black text-emerald-700 leading-7 block truncate">
+                            {stats.totalCrates} cr
+                            {stats.totalKegs > 0 ? ` · ${stats.totalKegs} keg` : ` · ${stats.totalBottles} btl`}
+                        </span>
                     </div>
                 </div>
 
-                {/* Orders Grid */}
+                {/* Orders List */}
                 {loading ? (
-                    <div className="py-20 text-center">
-                        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brewery-green mx-auto mb-4" />
-                        <p className="text-gray-500 font-bold">Loading B2B orders...</p>
+                    <div className="py-16 text-center">
+                        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brewery-green mx-auto mb-3" />
+                        <p className="text-gray-500 font-bold text-sm">Loading B2B orders...</p>
                     </div>
                 ) : orders.length === 0 ? (
-                    <div className="bg-white border-2 border-black p-12 text-center">
-                        <Briefcase className="w-16 h-16 mx-auto mb-4 text-gray-300" />
-                        <h2 className="text-xl font-black mb-2">No B2B orders found</h2>
-                        <p className="text-gray-600 mb-6 max-w-md mx-auto text-sm">
-                            {selectedStatus === "ALL" &&
-                            selectedPaymentStatus === "ALL" &&
-                            !searchQuery
-                                ? "Record your first wholesale or horeca order using products listed on the site."
-                                : "Try adjusting your filters or search query."}
+                    <div className="bg-white border-2 border-black p-10 text-center">
+                        <Briefcase className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+                        <h2 className="text-lg font-black mb-1">No B2B orders found</h2>
+                        <p className="text-gray-500 mb-5 text-sm">
+                            {selectedStatus === "ALL" && !submittedSearch
+                                ? "Record your first wholesale or horeca order."
+                                : "Try a different filter or search."}
                         </p>
                         <button
                             type="button"
                             onClick={() => setIsCreateOpen(true)}
-                            className="inline-flex items-center gap-2 px-6 py-3 bg-black text-white font-black hover:bg-brewery-green transition-colors"
+                            className="inline-flex items-center gap-2 px-5 py-3 bg-brewery-dark text-white font-black text-sm border-2 border-black hover:bg-brewery-green transition-colors"
                         >
-                            <Plus className="w-4 h-4" /> Record B2B Order
+                            <Plus className="w-4 h-4" /> New B2B Order
                         </button>
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <div className="space-y-3">
                         {orders.map((order) => (
                             <B2BOrderCard
                                 key={order.id}

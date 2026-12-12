@@ -1,7 +1,6 @@
 export const BOTTLES_PER_CRATE = 24;
 
 export type B2BOrderStatusType = "PENDING" | "CONFIRMED" | "DELIVERED" | "CANCELLED";
-export type B2BPaymentStatusType = "UNPAID" | "INVOICED" | "PARTIALLY_PAID" | "PAID";
 export type B2BUnitTypeValue = "BOTTLE" | "CRATE" | "KEG" | "UNIT";
 
 export interface B2BProductSummary {
@@ -47,11 +46,7 @@ export interface B2BOrderRecord {
     orderDate: string | Date;
     deliveryDate: string | Date | null;
     status: B2BOrderStatusType;
-    paymentStatus: B2BPaymentStatusType;
-    paymentMethod: string | null;
-    invoiceNumber: string | null;
     totalAmount: number;
-    amountPaid: number;
     stockDeducted: boolean;
     notes: string | null;
     items: B2BOrderItemRecord[];
@@ -66,9 +61,6 @@ export interface B2BOrderStatsSummary {
     deliveredCount: number;
     cancelledCount: number;
     openOrdersCount: number;
-    totalRevenue: number;
-    paidRevenue: number;
-    openBalance: number;
     totalCrates: number;
     totalBottles: number;
     totalKegs: number;
@@ -118,16 +110,6 @@ export function calculateOrderTotal(items: { quantity: number; unitPrice: number
     return Number(total.toFixed(2));
 }
 
-export function getTotalBottlesForItem(item: {
-    unitType: B2BUnitTypeValue;
-    quantity: number;
-    bottlesPerUnit?: number;
-}): number {
-    if (item.unitType === "KEG") return 0;
-    const perUnit = item.bottlesPerUnit ?? getBottlesPerUnit(item.unitType);
-    return item.quantity * perUnit;
-}
-
 export function formatUnitLabel(
     unitType: B2BUnitTypeValue,
     quantity: number,
@@ -137,7 +119,7 @@ export function formatUnitLabel(
         case "CRATE": {
             const perCrate = bottlesPerUnit || BOTTLES_PER_CRATE;
             const totalBottles = quantity * perCrate;
-            return `${quantity} ${quantity === 1 ? "crate" : "crates"} (${totalBottles} bottles)`;
+            return `${quantity} ${quantity === 1 ? "crate" : "crates"} (${totalBottles} btl)`;
         }
         case "BOTTLE":
             return `${quantity} ${quantity === 1 ? "bottle" : "bottles"}`;

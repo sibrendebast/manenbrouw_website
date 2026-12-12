@@ -9,7 +9,6 @@ import {
     B2BOrderRecord,
     B2BOrderStatsSummary,
     B2BOrderStatusType,
-    B2BPaymentStatusType,
     B2BUnitTypeValue,
     calculateOrderTotal,
     getBottlesPerUnit,
@@ -33,10 +32,6 @@ export interface CreateB2BOrderInput {
     orderDate?: string;
     deliveryDate?: string | null;
     status?: B2BOrderStatusType;
-    paymentStatus?: B2BPaymentStatusType;
-    paymentMethod?: string | null;
-    invoiceNumber?: string | null;
-    amountPaid?: number;
     deductStock?: boolean;
     notes?: string;
     items: B2BOrderItemInput[];
@@ -53,10 +48,6 @@ export interface UpdateB2BOrderInput {
     orderDate?: string;
     deliveryDate?: string | null;
     status?: B2BOrderStatusType;
-    paymentStatus?: B2BPaymentStatusType;
-    paymentMethod?: string | null;
-    invoiceNumber?: string | null;
-    amountPaid?: number;
     deductStock?: boolean;
     notes?: string | null;
     items?: B2BOrderItemInput[];
@@ -64,7 +55,6 @@ export interface UpdateB2BOrderInput {
 
 const VALID_UNIT_TYPES: B2BUnitTypeValue[] = ["BOTTLE", "CRATE", "KEG", "UNIT"];
 const VALID_STATUSES: B2BOrderStatusType[] = ["PENDING", "CONFIRMED", "DELIVERED", "CANCELLED"];
-const VALID_PAYMENT_STATUSES: B2BPaymentStatusType[] = ["UNPAID", "INVOICED", "PARTIALLY_PAID", "PAID"];
 
 async function generateB2BOrderNumber(): Promise<string> {
     const year = new Date().getFullYear();
@@ -131,7 +121,6 @@ async function applyStockDelta(
         const oldEntry = oldUsage.get(productId) ?? { bottles: 0, kegs: 0 };
         const newEntry = newUsage.get(productId) ?? { bottles: 0, kegs: 0 };
 
-        // Positive delta means we deduct more from inventory; negative delta restores inventory
         const bottleDelta = newEntry.bottles - oldEntry.bottles;
         const kegDelta = newEntry.kegs - oldEntry.kegs;
 
@@ -191,7 +180,6 @@ function validateItems(items: B2BOrderItemInput[]): string | null {
 
 export async function getB2BOrders(filters?: {
     status?: string;
-    paymentStatus?: string;
     search?: string;
 }): Promise<B2BOrderRecord[]> {
     await requireAdminSession();
@@ -207,14 +195,6 @@ export async function getB2BOrders(filters?: {
             whereClause.status = filters.status as B2BOrderStatusType;
         }
 
-        if (
-            filters?.paymentStatus &&
-            filters.paymentStatus !== "ALL" &&
-            VALID_PAYMENT_STATUSES.includes(filters.paymentStatus as B2BPaymentStatusType)
-        ) {
-            whereClause.paymentStatus = filters.paymentStatus as B2BPaymentStatusType;
-        }
-
         if (filters?.search && filters.search.trim() !== "") {
             const query = filters.search.trim();
             whereClause.OR = [
@@ -222,7 +202,6 @@ export async function getB2BOrders(filters?: {
                 { contactName: { contains: query, mode: "insensitive" } },
                 { email: { contains: query, mode: "insensitive" } },
                 { orderNumber: { contains: query, mode: "insensitive" } },
-                { invoiceNumber: { contains: query, mode: "insensitive" } },
                 { vatNumber: { contains: query, mode: "insensitive" } },
             ];
         }
@@ -252,8 +231,6 @@ export async function getB2BOrderStats(): Promise<B2BOrderStatsSummary> {
     try {
         const allOrders: Array<{
             status: B2BOrderStatusType;
-            totalAmount: number;
-            amountPaid: number;
             items: Array<{ unitType: B2BUnitTypeValue; quantity: number; bottlesPerUnit: number }>;
         }> = await prisma.b2BOrder.findMany({
             include: {
@@ -267,13 +244,6 @@ export async function getB2BOrderStats(): Promise<B2BOrderStatsSummary> {
         const cancelledCount = allOrders.filter((o) => o.status === "CANCELLED").length;
 
         const activeOrders = allOrders.filter((o) => o.status !== "CANCELLED");
-
-        const totalRevenue = activeOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
-        const paidRevenue = activeOrders.reduce((sum, o) => sum + (o.amountPaid || 0), 0);
-        const openBalance = activeOrders.reduce(
-            (sum, o) => sum + Math.max(0, (o.totalAmount || 0) - (o.amountPaid || 0)),
-            0
-        );
 
         let totalCrates = 0;
         let totalBottles = 0;
@@ -299,9 +269,6 @@ export async function getB2BOrderStats(): Promise<B2BOrderStatsSummary> {
             deliveredCount,
             cancelledCount,
             openOrdersCount: pendingCount + confirmedCount,
-            totalRevenue: Number(totalRevenue.toFixed(2)),
-            paidRevenue: Number(paidRevenue.toFixed(2)),
-            openBalance: Number(openBalance.toFixed(2)),
             totalCrates,
             totalBottles,
             totalKegs,
@@ -315,9 +282,6 @@ export async function getB2BOrderStats(): Promise<B2BOrderStatsSummary> {
             deliveredCount: 0,
             cancelledCount: 0,
             openOrdersCount: 0,
-            totalRevenue: 0,
-            paidRevenue: 0,
-            openBalance: 0,
             totalCrates: 0,
             totalBottles: 0,
             totalKegs: 0,
@@ -330,7 +294,7 @@ export async function createB2BOrder(data: CreateB2BOrderInput) {
 
     const companyName = data.companyName?.trim();
     if (!companyName) {
-        return { success: false, error: "Company / customer name is required." };
+        return { success: false, error: "Company / venue name is required." };
     }
 
     const itemsError = validateItems(data.items);
@@ -381,21 +345,6 @@ export async function createB2BOrder(data: CreateB2BOrderInput) {
         });
 
         const totalAmount = calculateOrderTotal(preparedItems);
-        const amountPaid = Math.max(0, Number((data.amountPaid ?? 0).toFixed(2)));
-
-        let paymentStatus: B2BPaymentStatusType =
-            data.paymentStatus && VALID_PAYMENT_STATUSES.includes(data.paymentStatus)
-                ? data.paymentStatus
-                : "UNPAID";
-
-        if (!data.paymentStatus) {
-            if (amountPaid >= totalAmount && totalAmount > 0) {
-                paymentStatus = "PAID";
-            } else if (amountPaid > 0) {
-                paymentStatus = "PARTIALLY_PAID";
-            }
-        }
-
         const shouldDeductStock = Boolean(data.deductStock) && status !== "CANCELLED";
         const orderNumber = await generateB2BOrderNumber();
 
@@ -413,11 +362,7 @@ export async function createB2BOrder(data: CreateB2BOrderInput) {
                     orderDate,
                     deliveryDate,
                     status,
-                    paymentStatus,
-                    paymentMethod: data.paymentMethod || null,
-                    invoiceNumber: data.invoiceNumber?.trim() || null,
                     totalAmount,
-                    amountPaid,
                     stockDeducted: shouldDeductStock,
                     notes: data.notes?.trim() || null,
                     items: {
@@ -533,25 +478,6 @@ export async function updateB2BOrder(id: string, data: UpdateB2BOrderInput) {
 
         const effectiveItems = preparedItems ?? existing.items;
         const nextTotalAmount = calculateOrderTotal(effectiveItems);
-        const nextAmountPaid =
-            data.amountPaid !== undefined
-                ? Math.max(0, Number(data.amountPaid.toFixed(2)))
-                : existing.amountPaid;
-
-        let nextPaymentStatus: B2BPaymentStatusType =
-            data.paymentStatus && VALID_PAYMENT_STATUSES.includes(data.paymentStatus)
-                ? data.paymentStatus
-                : existing.paymentStatus;
-
-        if (data.amountPaid !== undefined && !data.paymentStatus) {
-            if (nextAmountPaid >= nextTotalAmount && nextTotalAmount > 0) {
-                nextPaymentStatus = "PAID";
-            } else if (nextAmountPaid > 0) {
-                nextPaymentStatus = "PARTIALLY_PAID";
-            } else if (existing.paymentStatus === "PAID" || existing.paymentStatus === "PARTIALLY_PAID") {
-                nextPaymentStatus = "UNPAID";
-            }
-        }
 
         const desiredDeduct =
             data.deductStock !== undefined ? Boolean(data.deductStock) : Boolean(existing.stockDeducted);
@@ -586,13 +512,7 @@ export async function updateB2BOrder(id: string, data: UpdateB2BOrderInput) {
                     orderDate: nextOrderDate,
                     deliveryDate: nextDeliveryDate,
                     status: nextStatus,
-                    paymentStatus: nextPaymentStatus,
-                    ...(data.paymentMethod !== undefined && { paymentMethod: data.paymentMethod || null }),
-                    ...(data.invoiceNumber !== undefined && {
-                        invoiceNumber: data.invoiceNumber?.trim() || null,
-                    }),
                     totalAmount: nextTotalAmount,
-                    amountPaid: nextAmountPaid,
                     stockDeducted: nextStockDeducted,
                     ...(data.notes !== undefined && { notes: data.notes?.trim() || null }),
                     ...(preparedItems !== null && {

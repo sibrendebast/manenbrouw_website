@@ -2,9 +2,6 @@
 CREATE TYPE "B2BOrderStatus" AS ENUM ('PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED');
 
 -- CreateEnum
-CREATE TYPE "B2BPaymentStatus" AS ENUM ('UNPAID', 'INVOICED', 'PARTIALLY_PAID', 'PAID');
-
--- CreateEnum
 CREATE TYPE "B2BUnitType" AS ENUM ('BOTTLE', 'CRATE', 'KEG', 'UNIT');
 
 -- CreateTable
@@ -21,11 +18,7 @@ CREATE TABLE "B2BOrder" (
     "orderDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "deliveryDate" TIMESTAMP(3),
     "status" "B2BOrderStatus" NOT NULL DEFAULT 'PENDING',
-    "paymentStatus" "B2BPaymentStatus" NOT NULL DEFAULT 'UNPAID',
-    "paymentMethod" TEXT,
-    "invoiceNumber" TEXT,
     "totalAmount" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
-    "amountPaid" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     "stockDeducted" BOOLEAN NOT NULL DEFAULT false,
     "notes" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

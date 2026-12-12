@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import {
-    Building2,
     Calendar,
     Check,
-    CreditCard,
+    ChevronDown,
+    ChevronUp,
     Edit3,
-    FileText,
     Mail,
+    MessageSquare,
     Package,
     Phone,
     Store,
@@ -20,7 +20,6 @@ import { deleteB2BOrder, updateB2BOrder } from "@/app/actions/b2bOrderActions";
 import {
     B2BOrderRecord,
     B2BOrderStatusType,
-    B2BPaymentStatusType,
     formatUnitLabel,
     getLineTotal,
     summarizeOrderVolumes,
@@ -32,53 +31,61 @@ interface B2BOrderCardProps {
     onRefresh: () => void;
 }
 
-const STATUS_BADGE: Record<B2BOrderStatusType, { label: string; classes: string }> = {
-    PENDING: { label: "Pending", classes: "bg-amber-100 text-amber-900 border-amber-400" },
-    CONFIRMED: { label: "Confirmed", classes: "bg-emerald-100 text-emerald-900 border-emerald-400" },
-    DELIVERED: { label: "Delivered", classes: "bg-blue-100 text-blue-900 border-blue-400" },
-    CANCELLED: { label: "Cancelled", classes: "bg-rose-100 text-rose-900 border-rose-400" },
-};
-
-const PAYMENT_BADGE: Record<B2BPaymentStatusType, { label: string; classes: string }> = {
-    UNPAID: { label: "Unpaid", classes: "bg-rose-100 text-rose-800 border-rose-300" },
-    INVOICED: { label: "Invoiced", classes: "bg-indigo-100 text-indigo-800 border-indigo-300" },
-    PARTIALLY_PAID: { label: "Partial", classes: "bg-amber-100 text-amber-800 border-amber-300" },
-    PAID: { label: "Paid", classes: "bg-emerald-100 text-emerald-800 border-emerald-300" },
+const STATUS_STYLES: Record<B2BOrderStatusType, { bg: string; text: string; label: string }> = {
+    PENDING: { bg: "bg-yellow-100", text: "text-yellow-800", label: "Pending" },
+    CONFIRMED: { bg: "bg-green-100", text: "text-green-800", label: "Confirmed" },
+    DELIVERED: { bg: "bg-blue-100", text: "text-blue-800", label: "Delivered" },
+    CANCELLED: { bg: "bg-red-100", text: "text-red-800", label: "Cancelled" },
 };
 
 export default function B2BOrderCard({ order, onEdit, onRefresh }: B2BOrderCardProps) {
+    const [isExpanded, setIsExpanded] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
+    const [checkedItems, setCheckedItems] = useState<Set<string>>(new Set());
 
-    const statusInfo = STATUS_BADGE[order.status as B2BOrderStatusType] ?? STATUS_BADGE.PENDING;
-    const paymentInfo =
-        PAYMENT_BADGE[order.paymentStatus as B2BPaymentStatusType] ?? PAYMENT_BADGE.UNPAID;
-
-    const totalAmount = Number(order.totalAmount || 0);
-    const amountPaid = Number(order.amountPaid || 0);
-    const openBalance = Math.max(0, totalAmount - amountPaid);
-
+    const status = STATUS_STYLES[order.status] ?? STATUS_STYLES.PENDING;
+    const isDelivery = order.deliveryMethod !== "PICKUP";
     const volumes = summarizeOrderVolumes(order.items || []);
 
-    const formattedOrderDate = order.orderDate
-        ? new Date(order.orderDate).toLocaleDateString("nl-BE", {
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-          })
-        : "—";
+    const orderDate = new Date(order.orderDate).toLocaleDateString("nl-BE", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+    });
 
-    const formattedDeliveryDate = order.deliveryDate
+    const deliveryDate = order.deliveryDate
         ? new Date(order.deliveryDate).toLocaleDateString("nl-BE", {
-              weekday: "short",
               day: "numeric",
               month: "short",
-              year: "numeric",
           })
         : null;
 
-    const handleQuickStatus = async (status: B2BOrderStatusType) => {
+    const volumeParts: string[] = [];
+    if (volumes.crates > 0) {
+        volumeParts.push(`${volumes.crates} ${volumes.crates === 1 ? "crate" : "crates"}`);
+    }
+    if (volumes.looseBottles > 0) {
+        volumeParts.push(`${volumes.looseBottles} btl`);
+    }
+    if (volumes.kegs > 0) {
+        volumeParts.push(`${volumes.kegs} ${volumes.kegs === 1 ? "keg" : "kegs"}`);
+    }
+    if (volumes.otherUnits > 0) {
+        volumeParts.push(`${volumes.otherUnits} other`);
+    }
+
+    const toggleCheck = (id: string) => {
+        setCheckedItems((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    };
+
+    const handleStatusChange = async (nextStatus: B2BOrderStatusType) => {
         setActionLoading(true);
-        const result = await updateB2BOrder(order.id, { status });
+        const result = await updateB2BOrder(order.id, { status: nextStatus });
         setActionLoading(false);
         if (!result.success) {
             alert(result.error || "Could not update order status.");
@@ -87,293 +94,342 @@ export default function B2BOrderCard({ order, onEdit, onRefresh }: B2BOrderCardP
         onRefresh();
     };
 
-    const handleMarkPaid = async () => {
-        setActionLoading(true);
-        const result = await updateB2BOrder(order.id, {
-            amountPaid: totalAmount,
-            paymentStatus: "PAID",
-        });
-        setActionLoading(false);
-        if (!result.success) {
-            alert(result.error || "Could not update payment status.");
-            return;
-        }
-        onRefresh();
-    };
-
-    const handleDelete = async () => {
+    const handleDelete = async (e: React.MouseEvent) => {
+        e.stopPropagation();
         const stockNote = order.stockDeducted
             ? " Deducted product stock will be restored."
             : "";
-        if (
-            !confirm(
-                `Delete B2B order ${order.orderNumber || order.companyName}?${stockNote}`
-            )
-        ) {
+        if (!confirm(`Delete ${order.orderNumber || order.companyName}?${stockNote}`)) {
             return;
         }
         setActionLoading(true);
         const result = await deleteB2BOrder(order.id);
         setActionLoading(false);
         if (!result.success) {
-            alert(result.error || "Could not delete B2B order.");
+            alert(result.error || "Could not delete order.");
             return;
         }
         onRefresh();
     };
 
+    const hasContactInfo = Boolean(
+        order.contactName || order.email || order.phone || order.vatNumber
+    );
+
     return (
-        <article className="bg-white border-2 border-black hover:border-brewery-green transition-all shadow-sm flex flex-col justify-between">
-            <div>
-                {/* Card Header */}
-                <div className="p-4 border-b-2 border-black bg-gray-50 flex items-center justify-between gap-2">
+        <article className="bg-white border-2 border-black overflow-hidden shadow-sm">
+            {/* Compact Header — tappable to expand */}
+            <div
+                onClick={() => setIsExpanded((prev) => !prev)}
+                className="p-4 cursor-pointer select-none active:bg-gray-50"
+            >
+                <div className="flex items-start justify-between gap-2 mb-1.5">
                     <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono text-xs font-black bg-black text-white px-2 py-0.5 shrink-0">
+                        <span className="font-mono text-xs text-gray-500 font-bold uppercase">
                             {order.orderNumber || `#${order.id.slice(0, 8)}`}
                         </span>
-                        <span className="text-xs text-gray-500 font-semibold truncate">
-                            {formattedOrderDate}
-                        </span>
+                        <span className="text-xs text-gray-400">{orderDate}</span>
                     </div>
                     <span
-                        className={`text-xs uppercase font-black px-2.5 py-0.5 rounded border shrink-0 ${statusInfo.classes}`}
+                        className={`shrink-0 text-xs font-bold px-2.5 py-0.5 rounded-full ${status.bg} ${status.text}`}
                     >
-                        {statusInfo.label}
+                        {status.label}
                     </span>
                 </div>
 
-                {/* Body */}
-                <div className="p-5 space-y-4">
-                    {/* Company & Contact */}
-                    <div>
-                        <div className="flex items-start justify-between gap-2">
-                            <h3 className="font-black text-lg text-brewery-dark flex items-center gap-2 leading-tight">
-                                <Building2 className="w-4 h-4 text-brewery-green shrink-0 mt-0.5" />
-                                <span>{order.companyName}</span>
-                            </h3>
-                            {order.stockDeducted && (
-                                <span
-                                    title="Product stock was deducted for this order"
-                                    className="text-[10px] font-bold uppercase px-1.5 py-0.5 bg-gray-100 border border-gray-300 text-gray-600 shrink-0"
-                                >
-                                    Stock synced
-                                </span>
-                            )}
-                        </div>
+                <p className="text-base font-black text-brewery-dark leading-tight mb-2">
+                    {order.companyName}
+                </p>
 
-                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 mt-1.5">
-                            {order.contactName && (
-                                <span className="flex items-center gap-1 font-semibold">
-                                    <User className="w-3.5 h-3.5 text-gray-400" />
-                                    {order.contactName}
-                                </span>
-                            )}
-                            {order.email && (
-                                <a
-                                    href={`mailto:${order.email}`}
-                                    className="flex items-center gap-1 hover:text-brewery-green font-medium"
-                                >
-                                    <Mail className="w-3.5 h-3.5 text-gray-400" />
-                                    {order.email}
-                                </a>
-                            )}
-                            {order.phone && (
-                                <a
-                                    href={`tel:${order.phone}`}
-                                    className="flex items-center gap-1 hover:text-brewery-green font-medium"
-                                >
-                                    <Phone className="w-3.5 h-3.5 text-gray-400" />
-                                    {order.phone}
-                                </a>
-                            )}
-                            {order.vatNumber && (
-                                <span className="font-mono text-[11px] text-gray-500">
-                                    VAT: {order.vatNumber}
-                                </span>
-                            )}
-                        </div>
-                    </div>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-600 font-medium">
+                    <span className="flex items-center gap-1">
+                        {isDelivery ? (
+                            <Truck className="h-3.5 w-3.5 text-gray-400" />
+                        ) : (
+                            <Store className="h-3.5 w-3.5 text-gray-400" />
+                        )}
+                        {isDelivery ? "Delivery" : "Pickup"}
+                        {deliveryDate ? ` · ${deliveryDate}` : ""}
+                    </span>
 
-                    {/* Delivery & Summary Strip */}
-                    <div className="grid grid-cols-2 gap-3 bg-brewery-green/5 border border-brewery-green/20 p-3 text-xs">
-                        <div className="flex items-start gap-2">
-                            {order.deliveryMethod === "PICKUP" ? (
-                                <Store className="w-4 h-4 text-brewery-green shrink-0 mt-0.5" />
-                            ) : (
-                                <Truck className="w-4 h-4 text-brewery-green shrink-0 mt-0.5" />
-                            )}
-                            <div className="min-w-0">
-                                <span className="text-[10px] text-gray-500 font-bold block uppercase">
-                                    {order.deliveryMethod === "PICKUP" ? "Pickup" : "Delivery"}
-                                </span>
-                                <span
-                                    className="font-bold text-brewery-dark block truncate"
-                                    title={order.deliveryAddress || undefined}
-                                >
-                                    {order.deliveryMethod === "PICKUP"
-                                        ? "At Brewery"
-                                        : order.deliveryAddress || "Address TBD"}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div className="flex items-start gap-2">
-                            <Calendar className="w-4 h-4 text-brewery-green shrink-0 mt-0.5" />
-                            <div>
-                                <span className="text-[10px] text-gray-500 font-bold block uppercase">
-                                    Delivery Date
-                                </span>
-                                <span className="font-bold text-brewery-dark capitalize">
-                                    {formattedDeliveryDate || "Not scheduled"}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Order Line Items */}
-                    <div>
-                        <div className="flex items-center justify-between mb-2">
-                            <span className="text-[11px] font-black uppercase tracking-wider text-gray-500 flex items-center gap-1">
-                                <Package className="w-3.5 h-3.5" />
-                                Order Items ({order.items?.length || 0})
+                    {volumeParts.length > 0 && (
+                        <>
+                            <span className="text-gray-300">·</span>
+                            <span className="flex items-center gap-1 font-bold text-brewery-dark">
+                                <Package className="h-3.5 w-3.5 text-brewery-green" />
+                                {volumeParts.join(" · ")}
                             </span>
-                            <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-                                {volumes.crates > 0 && (
-                                    <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded">
-                                        {volumes.crates} {volumes.crates === 1 ? "crate" : "crates"}
-                                    </span>
-                                )}
-                                {volumes.looseBottles > 0 && (
-                                    <span className="bg-gray-100 text-gray-700 border border-gray-300 px-1.5 py-0.5 rounded">
-                                        {volumes.looseBottles} btl
-                                    </span>
-                                )}
-                                {volumes.kegs > 0 && (
-                                    <span className="bg-amber-50 text-amber-900 border border-amber-200 px-1.5 py-0.5 rounded">
-                                        {volumes.kegs} {volumes.kegs === 1 ? "keg" : "kegs"}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
+                        </>
+                    )}
 
-                        <ul className="divide-y divide-gray-100 border border-gray-200 bg-gray-50/70">
-                            {(order.items || []).map((item) => (
-                                <li
-                                    key={item.id}
-                                    className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                                >
-                                    <div className="min-w-0">
-                                        <p className="font-bold text-brewery-dark truncate">
-                                            {item.product?.name || "Unknown product"}
-                                        </p>
-                                        <p className="text-[11px] text-gray-500 font-medium">
-                                            {formatUnitLabel(
-                                                item.unitType,
-                                                item.quantity,
-                                                item.bottlesPerUnit
-                                            )}{" "}
-                                            × &euro;{Number(item.unitPrice).toFixed(2)}
-                                        </p>
-                                    </div>
-                                    <span className="font-black text-brewery-dark tabular-nums shrink-0">
-                                        &euro;{getLineTotal(item).toFixed(2)}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-
-                    {/* Payment Row */}
-                    <div className="border-t border-gray-200 pt-3 flex items-center justify-between gap-2 text-xs">
-                        <div>
-                            <span className="text-gray-500 block text-[11px] font-bold uppercase">
-                                Payment
-                                {order.invoiceNumber ? ` · Inv ${order.invoiceNumber}` : ""}
+                    {order.notes && (
+                        <>
+                            <span className="text-gray-300">·</span>
+                            <span className="flex items-center gap-1 text-amber-700 font-semibold">
+                                <MessageSquare className="h-3.5 w-3.5" />
+                                Note
                             </span>
-                            <span className="font-black text-sm tabular-nums">
-                                &euro;{amountPaid.toFixed(2)}{" "}
-                                <span className="text-gray-500 font-normal">
-                                    / &euro;{totalAmount.toFixed(2)}
-                                </span>
-                            </span>
-                        </div>
+                        </>
+                    )}
 
-                        <span
-                            className={`px-2.5 py-1 rounded font-black text-xs border ${paymentInfo.classes}`}
+                    <span className="ml-auto font-black text-brewery-dark text-sm tabular-nums">
+                        &euro;{Number(order.totalAmount || 0).toFixed(2)}
+                    </span>
+                </div>
+            </div>
+
+            {/* One-tap quick action when collapsed */}
+            {!isExpanded && (order.status === "PENDING" || order.status === "CONFIRMED") && (
+                <div className="px-4 pb-3 -mt-1">
+                    {order.status === "PENDING" ? (
+                        <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                handleStatusChange("CONFIRMED");
+                            }}
+                            className="w-full flex items-center justify-center gap-2 py-2.5 bg-brewery-dark text-white font-bold text-sm border-2 border-black hover:bg-brewery-green transition-colors disabled:opacity-50"
                         >
-                            {order.paymentStatus === "PARTIALLY_PAID"
-                                ? `Partial (€${openBalance.toFixed(2)} open)`
-                                : paymentInfo.label}
-                        </span>
-                    </div>
+                            <Check className="h-4 w-4" />
+                            {actionLoading ? "Updating..." : "Confirm Order"}
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                handleStatusChange("DELIVERED");
+                            }}
+                            className="w-full flex items-center justify-center gap-2 py-2.5 bg-brewery-dark text-white font-bold text-sm border-2 border-black hover:bg-brewery-green transition-colors disabled:opacity-50"
+                        >
+                            <Truck className="h-4 w-4" />
+                            {actionLoading ? "Updating..." : "Mark as Delivered"}
+                        </button>
+                    )}
+                </div>
+            )}
+
+            {/* Expand indicator bar */}
+            <button
+                type="button"
+                onClick={() => setIsExpanded((prev) => !prev)}
+                aria-expanded={isExpanded}
+                aria-label={isExpanded ? "Collapse order details" : "Expand order details"}
+                className="w-full flex items-center justify-center py-1.5 border-t border-gray-100 hover:bg-gray-50 text-gray-400"
+            >
+                {isExpanded ? (
+                    <ChevronUp className="h-4 w-4" />
+                ) : (
+                    <ChevronDown className="h-4 w-4" />
+                )}
+            </button>
+
+            {/* Expanded Detail Panel */}
+            {isExpanded && (
+                <div className="border-t-2 border-black bg-gray-50 p-4 space-y-4">
+                    {/* Contact & Delivery Info */}
+                    {(hasContactInfo || order.deliveryAddress || deliveryDate) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-white border border-gray-200 p-3">
+                            {hasContactInfo && (
+                                <div className="space-y-1">
+                                    <p className="text-[11px] font-black uppercase tracking-wider text-gray-400">
+                                        Contact
+                                    </p>
+                                    {order.contactName && (
+                                        <p className="font-bold text-brewery-dark flex items-center gap-1.5">
+                                            <User className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                                            {order.contactName}
+                                        </p>
+                                    )}
+                                    {order.phone && (
+                                        <a
+                                            href={`tel:${order.phone}`}
+                                            className="text-blue-700 font-semibold flex items-center gap-1.5 underline"
+                                        >
+                                            <Phone className="h-3.5 w-3.5 shrink-0" />
+                                            {order.phone}
+                                        </a>
+                                    )}
+                                    {order.email && (
+                                        <a
+                                            href={`mailto:${order.email}`}
+                                            className="text-blue-700 text-xs flex items-center gap-1.5 underline break-all"
+                                        >
+                                            <Mail className="h-3.5 w-3.5 shrink-0" />
+                                            {order.email}
+                                        </a>
+                                    )}
+                                    {order.vatNumber && (
+                                        <p className="font-mono text-xs text-gray-500">
+                                            VAT: {order.vatNumber}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+
+                            <div className="space-y-1">
+                                <p className="text-[11px] font-black uppercase tracking-wider text-gray-400">
+                                    {isDelivery ? "Delivery" : "Pickup"}
+                                </p>
+                                <p className="font-bold text-brewery-dark">
+                                    {isDelivery
+                                        ? order.deliveryAddress || "No address set"
+                                        : "Aarschotsesteenweg 179, 3012 Wilsele"}
+                                </p>
+                                {order.deliveryDate && (
+                                    <p className="text-xs text-gray-600 flex items-center gap-1">
+                                        <Calendar className="h-3.5 w-3.5 text-gray-400" />
+                                        {new Date(order.deliveryDate).toLocaleDateString("nl-BE", {
+                                            weekday: "short",
+                                            day: "numeric",
+                                            month: "short",
+                                            year: "numeric",
+                                        })}
+                                    </p>
+                                )}
+                                {order.stockDeducted && (
+                                    <span className="inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 bg-gray-100 border border-gray-300 text-gray-600 mt-1">
+                                        Stock deducted
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    )}
 
                     {/* Notes */}
                     {order.notes && (
-                        <div className="text-xs bg-blue-50 p-2.5 border-l-2 border-blue-600 font-medium text-blue-900">
-                            <span className="font-black inline-flex items-center gap-1 mr-1">
-                                <FileText className="w-3 h-3" /> Notes:
-                            </span>
-                            {order.notes}
+                        <div className="bg-amber-50 border-l-4 border-amber-400 p-3">
+                            <p className="text-[11px] font-black uppercase tracking-wider text-amber-800 mb-0.5">
+                                Note
+                            </p>
+                            <p className="text-sm text-gray-800">{order.notes}</p>
                         </div>
                     )}
-                </div>
-            </div>
 
-            {/* Footer Action Bar */}
-            <div className="p-4 border-t-2 border-black bg-gray-50 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1.5">
-                    {order.status === "PENDING" && (
-                        <button
-                            type="button"
-                            disabled={actionLoading}
-                            onClick={() => handleQuickStatus("CONFIRMED")}
-                            className="px-3 py-1.5 bg-emerald-700 text-white font-bold text-xs hover:bg-emerald-800 transition-colors flex items-center gap-1 disabled:opacity-50"
-                        >
-                            <Check className="w-3.5 h-3.5" /> Confirm
-                        </button>
-                    )}
-                    {order.status === "CONFIRMED" && (
-                        <button
-                            type="button"
-                            disabled={actionLoading}
-                            onClick={() => handleQuickStatus("DELIVERED")}
-                            className="px-3 py-1.5 bg-blue-700 text-white font-bold text-xs hover:bg-blue-800 transition-colors flex items-center gap-1 disabled:opacity-50"
-                        >
-                            <Truck className="w-3.5 h-3.5" /> Delivered
-                        </button>
-                    )}
-                    {order.status !== "CANCELLED" && order.paymentStatus !== "PAID" && (
-                        <button
-                            type="button"
-                            disabled={actionLoading}
-                            onClick={handleMarkPaid}
-                            className="px-3 py-1.5 bg-brewery-dark text-white font-bold text-xs hover:bg-brewery-green transition-colors flex items-center gap-1 disabled:opacity-50"
-                        >
-                            <CreditCard className="w-3.5 h-3.5" /> Mark Paid
-                        </button>
-                    )}
-                </div>
+                    {/* Pick List */}
+                    <div>
+                        <div className="flex items-center justify-between mb-2">
+                            <p className="text-xs font-black uppercase tracking-wider text-gray-400">
+                                Pick List ({checkedItems.size}/{order.items.length})
+                            </p>
+                            {checkedItems.size > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setCheckedItems(new Set())}
+                                    className="text-xs text-gray-500 underline"
+                                >
+                                    Reset
+                                </button>
+                            )}
+                        </div>
 
-                <div className="flex items-center gap-2 ml-auto">
-                    <button
-                        type="button"
-                        onClick={onEdit}
-                        className="px-3 py-1.5 border-2 border-black bg-white font-bold text-xs hover:bg-black hover:text-white transition-colors flex items-center gap-1"
-                    >
-                        <Edit3 className="w-3.5 h-3.5" /> Edit
-                    </button>
-                    <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={handleDelete}
-                        aria-label={`Delete order ${order.orderNumber || order.companyName}`}
-                        title="Delete order"
-                        className="p-1.5 text-gray-400 hover:text-red-600 transition-colors disabled:opacity-50"
-                    >
-                        <Trash2 className="w-4 h-4" />
-                    </button>
+                        <div className="space-y-2">
+                            {order.items.map((item) => {
+                                const isChecked = checkedItems.has(item.id);
+                                return (
+                                    <label
+                                        key={item.id}
+                                        className={`flex items-center gap-3 p-3 border-2 cursor-pointer transition-all select-none ${
+                                            isChecked
+                                                ? "border-green-500 bg-green-50"
+                                                : "border-gray-200 bg-white"
+                                        }`}
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            checked={isChecked}
+                                            onChange={() => toggleCheck(item.id)}
+                                            className="h-6 w-6 rounded border-2 border-gray-400 accent-green-600 shrink-0 cursor-pointer"
+                                        />
+                                        <div className="flex-1 min-w-0">
+                                            <p
+                                                className={`font-bold text-sm leading-tight ${
+                                                    isChecked
+                                                        ? "line-through text-gray-400"
+                                                        : "text-gray-900"
+                                                }`}
+                                            >
+                                                {item.product?.name || "Unknown product"}
+                                            </p>
+                                            <p className="text-xs text-gray-500 mt-0.5">
+                                                {formatUnitLabel(
+                                                    item.unitType,
+                                                    item.quantity,
+                                                    item.bottlesPerUnit
+                                                )}{" "}
+                                                · &euro;{getLineTotal(item).toFixed(2)}
+                                            </p>
+                                        </div>
+                                        <span
+                                            className={`text-lg font-black tabular-nums shrink-0 ${
+                                                isChecked ? "text-green-600" : "text-brewery-dark"
+                                            }`}
+                                        >
+                                            &times;{item.quantity}
+                                            <span className="text-[10px] font-bold uppercase ml-1 text-gray-500">
+                                                {item.unitType === "CRATE"
+                                                    ? "cr"
+                                                    : item.unitType === "KEG"
+                                                      ? "keg"
+                                                      : item.unitType === "BOTTLE"
+                                                        ? "btl"
+                                                        : ""}
+                                            </span>
+                                        </span>
+                                    </label>
+                                );
+                            })}
+
+                            <div className="flex items-center justify-between text-sm font-black text-brewery-dark border-t-2 border-black pt-2">
+                                <span>Order Value</span>
+                                <span className="tabular-nums">
+                                    &euro;{Number(order.totalAmount || 0).toFixed(2)}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="space-y-2 pt-1">
+                        <select
+                            aria-label="Order status"
+                            value={order.status}
+                            disabled={actionLoading}
+                            onChange={(e) =>
+                                handleStatusChange(e.target.value as B2BOrderStatusType)
+                            }
+                            className="w-full border-2 border-black px-3 py-3 text-base sm:text-sm font-bold bg-white focus:outline-none focus:border-brewery-green disabled:opacity-50"
+                        >
+                            <option value="PENDING">Pending</option>
+                            <option value="CONFIRMED">Confirmed</option>
+                            <option value="DELIVERED">Delivered</option>
+                            <option value="CANCELLED">Cancelled</option>
+                        </select>
+
+                        <div className="grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                onClick={onEdit}
+                                className="flex items-center justify-center gap-2 py-3 border-2 border-black text-sm font-bold bg-white hover:bg-black hover:text-white transition-colors"
+                            >
+                                <Edit3 className="h-4 w-4" />
+                                Edit
+                            </button>
+                            <button
+                                type="button"
+                                disabled={actionLoading}
+                                onClick={handleDelete}
+                                className="flex items-center justify-center gap-2 py-3 border-2 border-red-300 text-sm font-bold text-red-600 bg-red-50 hover:bg-red-100 transition-colors disabled:opacity-50"
+                            >
+                                <Trash2 className="h-4 w-4" />
+                                Delete
+                            </button>
+                        </div>
+                    </div>
                 </div>
-            </div>
+            )}
         </article>
     );
 }
